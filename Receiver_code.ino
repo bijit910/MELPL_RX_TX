@@ -6,10 +6,17 @@
 #define RST     14
 #define DIO0    26
 
-// Relay pin (Active-LOW: ON=LOW, OFF=HIGH)
-#define RELAY_PIN 33
-#define RELAY_ON  LOW
-#define RELAY_OFF HIGH
+// Relay 1 (acts as NO): ON when relay state = ON
+#define RELAY_PIN   33
+#define RELAY_ON    LOW
+#define RELAY_OFF   HIGH
+
+// Relay 2 (acts as NC): always the opposite of relay 1
+#define RELAY2_PIN  32
+#define RELAY2_ON   LOW      // change to HIGH if your SSR is active-HIGH
+#define RELAY2_OFF  HIGH     // change to LOW if your SSR is active-HIGH
+
+const unsigned long SWITCH_DEADTIME_MS = 20;  // gap so both SSRs are never on together
 
 // GPIO27: Hardware override (HIGH = force BA/OFF state)
 #define SIGNAL_PIN 27
@@ -23,7 +30,7 @@ bool isRelayOn = false;
 bool gpio27_active = false;
 bool gpio27_was_active = false;
 
-const unsigned long ACK_DELAY_MS = 500;  // 200ms delay to avoid half-duplex conflicts (was 60000)
+const unsigned long ACK_DELAY_MS = 500;  // delay to avoid half-duplex conflicts
 const unsigned long RX_TIMEOUT_MS = 30000;  // 30 seconds - if no packet, reset LoRa
 
 unsigned long lastPacketTime = 0;
@@ -51,9 +58,19 @@ void checkSignalPin() {
 
 void applyRelayState(bool on) {
   isRelayOn = on;
-  digitalWrite(RELAY_PIN, on ? RELAY_ON : RELAY_OFF);
+
+  if (on) {
+    digitalWrite(RELAY2_PIN, RELAY2_OFF);   // turn NC side off first
+    delay(SWITCH_DEADTIME_MS);
+    digitalWrite(RELAY_PIN, RELAY_ON);      // then turn NO side on
+  } else {
+    digitalWrite(RELAY_PIN, RELAY_OFF);     // turn NO side off first
+    delay(SWITCH_DEADTIME_MS);
+    digitalWrite(RELAY2_PIN, RELAY2_ON);    // then turn NC side on
+  }
+
   Serial.print("[Relay] State: ");
-  Serial.println(on ? "ON" : "OFF");
+  Serial.println(on ? "ON (R1 on, R2 off)" : "OFF (R1 off, R2 on)");
 }
 
 void setup() {
@@ -61,7 +78,11 @@ void setup() {
   delay(500);
   Serial.println("\n[RX] Starting...");
 
+  // Set safe levels BEFORE making pins outputs to avoid a boot glitch
+  digitalWrite(RELAY_PIN, RELAY_OFF);
+  digitalWrite(RELAY2_PIN, RELAY2_ON);
   pinMode(RELAY_PIN, OUTPUT);
+  pinMode(RELAY2_PIN, OUTPUT);
   applyRelayState(false);
 
   pinMode(SIGNAL_PIN, INPUT_PULLDOWN);
@@ -100,7 +121,7 @@ void loop() {
     return;
   }
 
-  // Check if pending ACK should be sent (after 60 second delay)
+  // Check if pending ACK should be sent (after ACK_DELAY_MS)
   if (pendingACK && (millis() - packetReceivedAt >= ACK_DELAY_MS)) {
     Serial.println("\n[ACK_TIMER] Delay elapsed - sending ACK");
     sendACK(pendingACKState);
@@ -162,7 +183,7 @@ void loop() {
 
   lastPacketID = packetID;
 
-  // New command - execute and queue ACK for 60 second delay
+  // New command - execute and queue ACK
   if (command == "AB") {
     applyRelayState(true);
     pendingACKState = "ON";
@@ -179,7 +200,7 @@ void loop() {
 
   Serial.print("[ACK_QUEUED] Will send ACK '");
   Serial.print(pendingACKState);
-  Serial.println("' after 60 second delay");
+  Serial.println("' after delay");
 
   packetReceivedAt = millis();
   pendingACK = true;
