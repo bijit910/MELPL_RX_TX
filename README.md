@@ -104,7 +104,7 @@ If GPIO27 is released, the relay remains in its forced-OFF state until a valid c
 
 1. Install the [Arduino IDE](https://www.arduino.cc/en/software).
 2. Add ESP32 board support using the Boards Manager.
-3. Install the `LoRa` library by Sandeck.
+3. Install the `LoRa` library by Sandeep Mistry.
 4. Select an ESP32 board and the appropriate serial port.
 5. Connect the hardware according to the pin table.
 6. Open `Receiver_code.ino`.
